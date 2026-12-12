@@ -1,28 +1,51 @@
 [package]
 name = "gray-hands"
-version = "0.1.3"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.100"
+description = "Gray Hands: see and control apps for the gray agent harness"
 license = "MIT"
-
-[dependencies]
-anyhow = "1"
-regex = "1"
-serde = { version = "1", features = ["derive"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-serde_json = "1"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "time"] }
-
+[lib]
+name = "hands_plugin"
+path = "src/lib.rs"
 [[bin]]
 name = "gray-hands"
 path = "src/main.rs"
+[lints]
+workspace = true
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt", "time"] }
+hush-core = { path = "crates/hush-core" }
+[target.'cfg(target_os = "linux")'.dependencies]
+hush-linux = { path = "crates/hush-linux" }
+[target.'cfg(target_os = "macos")'.dependencies]
+hush-macos = { path = "crates/hush-macos" }
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+hush-engine = { path = "crates/hush-engine" }
+signal-hook = "0.3"
 
-# Dev builds: full DWARF bloats the binary and every edit pays the link.
-# Line tables keep file:line in panics and backtraces; deps carry none
-# (nobody steps into tokio). Need a debugger? CARGO_PROFILE_DEV_DEBUG=2
-# for that one build.
-[profile.dev]
-debug = "line-tables-only"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
 
-[profile.dev.package."*"]
-debug = false
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/vstaln/gray-hands"
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

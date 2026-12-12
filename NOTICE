@@ -1,0 +1,14 @@
+gray-hands
+Copyright 2026 Vstalin Grady
+
+This product is licensed under the MIT License (see LICENSE).
+
+It includes and adapts the following third-party work:
+
+- Hush (https://github.com/OgnjenAdzic28/hush), MIT License.
+  Copyright (c) 2026 Ognjen Adzic and the Hush contributors.
+  The accessibility engine in crates/hush-core, crates/hush-engine,
+  crates/hush-linux and crates/hush-macos comes from it, and the
+  desktop_apps, desktop_observe, desktop_act, desktop_see and
+  desktop_timeline tools follow its MCP tools. The full license text
+  is in LICENSE under "Third-party".
