@@ -1,10 +1,10 @@
 <div align="center">
-  <img alt="gray-desktop" src="assets/icon.svg" width="120" height="120" />
-  <h1>Gray Computer Use</h1>
+  <img alt="gray-hands" src="assets/icon.svg" width="120" height="120" />
+  <h1>Gray Hands</h1>
   <p><strong>Accessibility outlines, batched steps, diffs, a hidden lane.</strong></p>
   <p>
     <a href="https://gray.alignment.id">Website</a> ·
-    <a href="https://github.com/vstaln/gray-desktop">Source</a> ·
+    <a href="https://github.com/vstaln/gray-hands">Source</a> ·
     <a href="https://github.com/vstaln/gray">gray</a>
   </p>
   <p>
@@ -16,26 +16,26 @@
 
 <br/>
 ```bash
-gray plugin install desktop
+gray plugin install hands
 ```
 
-`gray-desktop` gives the agent eyes and hands on the GUI session. It reads a
+`gray-hands` gives the agent eyes and hands on the GUI session. It reads a
 window as a short outline with refs (`b3 button "Save"`), runs a batch of
 steps in one call and answers with only what changed. Apps the agent opens
 run in the background, so your screen, pointer and focus stay yours.
 
-Gray Computer Use is built on [Hush](https://github.com/OgnjenAdzic28/hush), vendored under
+Gray Hands is built on [Hush](https://github.com/OgnjenAdzic28/hush), vendored under
 `crates/`.
 
-## Desktop session
+## Session
 
-Run `gray desktop session APP` with an app name or PID, then enter one task per line. Use `/quit` to exit. This mode uses the Claude subscription provider with Sonnet 5.5 High. It keeps one bare Gray session open and sends the current accessibility outline to the model with each task. Only use it for windows whose contents you are comfortable sharing with the provider and storing in Gray history.
+Run `gray hands session APP` with an app name or PID, then enter one task per line. Use `/quit` to exit. This mode uses the Claude subscription provider with Sonnet 5.5 High. It keeps one bare Gray session open and sends the current accessibility outline to the model with each task. Only use it for windows whose contents you are comfortable sharing with the provider and storing in Gray history.
 
 The planner returns up to 16 actions per batch. It checks the outline again before acting. It can follow a uniquely identified new dialog, for at most three batches. It prints the changes rather than asking the model to review them.
 
 On Linux, an explicitly requested label missing from the accessibility outline can be clicked by local OCR on the private display. This needs Python 3, RapidOCR (`rapidocr_onnxruntime`), OpenCV and `timeout`. The Rust controller checks that the OCR match is unique at two scales and that the image has not changed. Visual clicks are disabled with confirmation rules. It never falls back to clicking the user's main screen.
 
-`GRAY_DESKTOP_OFFICE_LANE=1` enables a separate experimental keyboard fallback for inaccessible LibreOffice Writer and Calc documents on an isolated Linux lane with `xdotool`. Use it only with disposable documents. It requires the focused document PID and no configured limits. It sees the title, not the document contents. It does not verify the resulting edits.
+`GRAY_HANDS_OFFICE_LANE=1` enables a separate experimental keyboard fallback for inaccessible LibreOffice Writer and Calc documents on an isolated Linux lane with `xdotool`. Use it only with disposable documents. It requires the focused document PID and no configured limits. It sees the title, not the document contents. It does not verify the resulting edits.
 
 ## Tools
 
@@ -64,13 +64,13 @@ ms on a laptop.
 ## How it runs
 
 Each gray session's sidecar keeps one connection to a per-user host
-(`desktop host`, socket `$XDG_RUNTIME_DIR/gray-desktop.sock`). Every
+(`hands host`, socket `$XDG_RUNTIME_DIR/gray-hands.sock`). Every
 connection gets its own engine, so refs and diffs carry across calls. The
 lane, accessibility watchers and window leases are shared across sessions,
 so two agents never type into the same window at once. The host starts on
 the first call, exits after 10 idle minutes, and is replaced when the binary
 changes. If the host dies, the next call says so and the agent observes
-again. Set `GRAY_DESKTOP_NO_HOST=1` to run the engine inside the sidecar.
+again. Set `GRAY_HANDS_NO_HOST=1` to run the engine inside the sidecar.
 
 On Linux, apps the agent starts run on the lane, a hidden Xvfb display
 (`:64`–`:127`), whether your desktop is X11 or Wayland. Apps already on your
@@ -79,7 +79,7 @@ keys and pointer input to them are refused.
 
 ## Limits
 
-Decide what agents may touch, app by app, in `~/.gray/desktop/limits`:
+Decide what agents may touch, app by app, in `~/.gray/hands/limits` (an existing `~/.gray/desktop/limits` is still read):
 
 ```text
 never 1Password, Keychain Access, Messages   # agents can't see these
@@ -105,7 +105,7 @@ report install hints instead of failing opaquely.
 
 ```sh
 cargo build --release
-gray plugin check ./target/release/desktop
+gray plugin check ./target/release/gray-hands
 ```
 
 The workspace pins Rust 1.100 (`rust-toolchain.toml`).

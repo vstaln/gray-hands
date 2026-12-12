@@ -1,15 +1,15 @@
 [package]
-name = "gray-desktop"
-version = "0.2.0"
+name = "gray-hands"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
-description = "desktop plugin for the gray agent harness"
+description = "Gray Hands: see and control apps for the gray agent harness"
 license = "MIT"
 [lib]
-name = "desktop_plugin"
+name = "hands_plugin"
 path = "src/lib.rs"
 [[bin]]
-name = "desktop"
+name = "gray-hands"
 path = "src/main.rs"
 [lints]
 workspace = true
@@ -32,7 +32,7 @@ members = ["crates/*"]
 version = "0.6.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/vstaln/gray-desktop"
+repository = "https://github.com/vstaln/gray-hands"
 rust-version = "1.100"
 
 [workspace.lints.rust]

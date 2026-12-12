@@ -22,13 +22,13 @@ pub fn socket() -> PathBuf {
             let home = std::env::var_os("HOME").ok_or(std::io::ErrorKind::NotFound)?;
             Ok::<_, std::io::Error>(PathBuf::from(home))
         })
-        .map(|dir| dir.join("gray-desktop.sock"))
-        .unwrap_or_else(|_| PathBuf::from(".gray-desktop.sock"))
+        .map(|dir| dir.join("gray-hands.sock"))
+        .unwrap_or_else(|_| PathBuf::from(".gray-hands.sock"))
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn socket() -> PathBuf {
-    std::env::temp_dir().join("gray-desktop.sock")
+    std::env::temp_dir().join("gray-hands.sock")
 }
 
 fn build() -> String {
@@ -74,7 +74,7 @@ where
     });
     watch_idle(Arc::clone(&host));
     let accepting = thread::Builder::new()
-        .name("desktop-accept".into())
+        .name("hands-accept".into())
         .spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
@@ -82,7 +82,7 @@ where
                 let session = Arc::clone(&host);
                 let spawned =
                     thread::Builder::new()
-                        .name("desktop-session".into())
+                        .name("hands-session".into())
                         .spawn(move || {
                             handle(&session, stream);
                             closed(&session);
@@ -217,16 +217,16 @@ impl Client {
         let mut line = String::new();
         let mut reply = match r.read_line(&mut line) {
             Ok(n) if n > 0 => serde_json::from_str::<Value>(&line).unwrap_or_else(|e| {
-                json!({"content": format!("bad reply from the desktop host: {e}"), "is_error": true})
+                json!({"content": format!("bad reply from the Gray Hands host: {e}"), "is_error": true})
             }),
             _ => {
                 self.conn = None;
-                json!({"content": "lost the desktop host's reply; the steps may have run, so observe before repeating them", "is_error": true})
+                json!({"content": "lost the Gray Hands host's reply; the steps may have run, so observe before repeating them", "is_error": true})
             }
         };
         if renewed && let Some(c) = reply.get("content").and_then(Value::as_str) {
             reply["content"] = Value::String(format!(
-                "# the desktop host restarted: refs from before are gone, observe again\n{c}"
+                "# the Gray Hands host restarted: refs from before are gone, observe again\n{c}"
             ));
         }
         Some(reply)

@@ -356,8 +356,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "gray-desktop"
-version = "0.2.0"
+name = "gray-hands"
+version = "0.3.0"
 dependencies = [
  "hush-core",
  "hush-engine",

@@ -1,4 +1,4 @@
-//! desktop — desktop computer use: accessibility outlines, batched steps
+//! hands — Gray Hands, computer use: accessibility outlines, batched steps
 //! and diffs through the Hush engine, with screenshot + click + type + key
 //! on the real screen as the fallback.
 
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 
-const NAME: &str = "desktop";
+const NAME: &str = "hands";
 
 fn manifest() -> Value {
     let bg = json!({"type": "string", "description": "Act in this app's window in the background (window points)"});
@@ -47,12 +47,12 @@ fn manifest() -> Value {
          "parameters": {"type": "object", "properties": {}}}),
     ]);
     json!({
-        "name": NAME, "display_name": "Desktop",
+        "name": NAME, "display_name": "Hands",
         "version": env!("CARGO_PKG_VERSION"), "protocol": "1.1",
         "tools": tools,
-        "description": "see and control the desktop",
-        "commands": ["/desktop"], "subcommands": ["desktop"],
-        "command_descriptions": {"/desktop": "see and act on desktop apps in the background"},
+        "description": "see and control apps",
+        "commands": ["/hands"], "subcommands": ["hands"],
+        "command_descriptions": {"/hands": "see and act on apps in the background"},
     })
 }
 
@@ -91,7 +91,7 @@ fn state_dir() -> std::path::PathBuf {
             std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join(".gray"))
         })
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    home.join("desktop")
+    home.join("hands")
 }
 
 fn run(b: &str, args: &[String]) -> Result<String, String> {
@@ -233,7 +233,7 @@ fn click(a: &Value) -> Result<String, String> {
             ],
         )?;
     } else if wayland() && have("wtype") {
-        return Err("wtype can't click — pair desktop with ydotool for input on Wayland".into());
+        return Err("wtype can't click — pair Gray Hands with ydotool for input on Wayland".into());
     } else {
         return Err("no input backend — install xdotool (X11) or cliclick (macOS)".into());
     }
@@ -363,11 +363,15 @@ fn windows() -> Result<String, String> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn limits() -> Result<hush_core::Limits, String> {
-    let path = state_dir().join("limits");
+    let path = [state_dir(), state_dir().with_file_name("desktop")]
+        .into_iter()
+        .map(|dir| dir.join("limits"))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| state_dir().join("limits"));
     match std::fs::read_to_string(&path) {
         Ok(text) => hush_core::Limits::parse(&text).map_err(|mistake| {
             format!(
-                "{} has a mistake, so desktop won't run until it's fixed: {mistake}",
+                "{} has a mistake, so Gray Hands won't run until it's fixed: {mistake}",
                 path.display()
             )
         }),
@@ -454,7 +458,7 @@ impl Desk {
         } else {
             &self.agent
         };
-        if std::env::var_os("GRAY_DESKTOP_NO_HOST").is_none()
+        if std::env::var_os("GRAY_HANDS_NO_HOST").is_none()
             && let Some(reply) = self.client.call(agent, name, args)
         {
             return reply;
@@ -475,7 +479,7 @@ impl Desk {
 
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn call(&mut self, name: &str, _args: &Value) -> Value {
-        json!({"content": format!("{name}: no accessibility backend here; desktop's engine runs on Linux and macOS"), "is_error": true})
+        json!({"content": format!("{name}: no accessibility backend here; the Gray Hands engine runs on Linux and macOS"), "is_error": true})
     }
 }
 
@@ -490,7 +494,7 @@ fn tool(desk: &mut Desk, name: &str, args: &Value) -> Value {
     }
     if cfg!(windows) {
         return json!({"result": {"content": format!(
-            "{name}: no Windows backend — desktop automation needs Linux (X11/Wayland) or macOS"),
+            "{name}: no Windows backend — Gray Hands needs Linux (X11/Wayland) or macOS"),
             "is_error": true}});
     }
     let r = match name {
@@ -509,7 +513,7 @@ fn tool(desk: &mut Desk, name: &str, args: &Value) -> Value {
 
 fn status() -> String {
     format!(
-        "Gray Computer Use\n  os: {}\n  shot: {}\n  input: {}",
+        "Gray Hands\n  os: {}\n  shot: {}\n  input: {}",
         if is_macos() {
             "macOS"
         } else if cfg!(windows) {
@@ -548,14 +552,14 @@ fn status() -> String {
 
 fn usage() -> String {
     format!(
-        "Gray Computer Use\n  \
-        desktop session APP       Sonnet 5.5 High, one task per line; /quit to exit\n  \
-        desktop status            backend probe\n  \
-        desktop windows           list visible windows\n  \
-        desktop shot [path]       screenshot → PNG path\n  \
-        desktop click <x> <y>     click coordinates\n  \
-        desktop type <text>       type at focus\n  \
-        desktop key <chord>       press key (ctrl+s, Return, alt+Tab)\n\n{}",
+        "Gray Hands\n  \
+        hands session APP       Sonnet 5.5 High, one task per line; /quit to exit\n  \
+        hands status            backend probe\n  \
+        hands windows           list visible windows\n  \
+        hands shot [path]       screenshot → PNG path\n  \
+        hands click <x> <y>     click coordinates\n  \
+        hands type <text>       type at focus\n  \
+        hands key <chord>       press key (ctrl+s, Return, alt+Tab)\n\n{}",
         status()
     )
 }
@@ -578,18 +582,18 @@ fn cli(argv: &[String]) -> Result<String, String> {
             );
             match (x, y) {
                 (Some(x), Some(y)) => click(&json!({"x": x, "y": y})),
-                _ => Err("usage: desktop click <x> <y>".into()),
+                _ => Err("usage: hands click <x> <y>".into()),
             }
         }
         Some("type") => {
             let text = argv[1..].join(" ");
             if text.is_empty() {
-                return Err("usage: desktop type <text>".into());
+                return Err("usage: hands type <text>".into());
             }
             type_text(&json!({"text": text}))
         }
         Some("key") => {
-            let k = argv.get(1).ok_or("usage: desktop key <chord>")?;
+            let k = argv.get(1).ok_or("usage: hands key <chord>")?;
             key(&json!({"key": k}))
         }
         Some("-h" | "--help" | "help") => Ok(usage()),
@@ -653,7 +657,7 @@ fn sidecar() -> std::io::Result<()> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<String> = match args.first().map(String::as_str) {
-        Some("desktop") => args[1..].to_vec(),
+        Some("hands") => args[1..].to_vec(),
         _ => args,
     };
     match args.first().map(String::as_str) {
@@ -666,7 +670,7 @@ fn main() {
         Some("host") => {
             signals::clean_up_on_exit();
             if let Err(e) = platform().and_then(host::serve) {
-                eprintln!("desktop host: {e}");
+                eprintln!("hands host: {e}");
                 std::process::exit(1);
             }
         }
@@ -682,7 +686,7 @@ fn main() {
             if let Err(e) = args
                 .get(1)
                 .filter(|_| args.len() == 2)
-                .ok_or_else(|| "usage: gray desktop session APP".to_string())
+                .ok_or_else(|| "usage: gray hands session APP".to_string())
                 .and_then(|app| session::session(app))
             {
                 eprintln!("{e}");

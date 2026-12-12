@@ -13,7 +13,7 @@ fn read_event(input: &mut impl BufRead) -> Result<Value, String> {
 fn content(v: Value) -> Result<String, String> {
     let body = v["content"]
         .as_str()
-        .ok_or("No desktop response")?
+        .ok_or("No response from Gray Hands")?
         .to_owned();
     if v["is_error"] == true {
         Err(body)
@@ -141,7 +141,7 @@ fn ask(
     loop {
         let row = read_event(read)?;
         if row["type"] == "ask" || row["type"] == "tool_start" {
-            return Err("Unexpected tool request in desktop planner".into());
+            return Err("Unexpected tool request in the Gray Hands planner".into());
         }
         if row["req"] != id {
             continue;
@@ -167,7 +167,7 @@ fn ask(
     Ok(reply)
 }
 pub(crate) fn trace(row: Value) {
-    if std::env::var_os("GRAY_DESKTOP_TRACE").is_some() {
+    if std::env::var_os("GRAY_HANDS_TRACE").is_some() {
         eprintln!("{row}")
     }
 }
@@ -205,7 +205,7 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                 #[cfg(target_os = "linux")]
                 Err(e)
                     if e.starts_with("not found:")
-                        && std::env::var_os("GRAY_DESKTOP_OFFICE_LANE").is_some() =>
+                        && std::env::var_os("GRAY_HANDS_OFFICE_LANE").is_some() =>
                 {
                     office = true;
                     crate::office::target(app)?
