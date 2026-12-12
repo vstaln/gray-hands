@@ -42,7 +42,76 @@ fn actions(steps: &[String], outline: &str) -> Result<(), String> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-fn visual(desk: &mut Desk, app: &str, request: &str, label: &str) -> Result<String, String> {
+type Recognition = (String, f64, u32, u32);
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Ocr(Option<std::process::Child>);
+
+#[cfg(target_os = "linux")]
+impl Ocr {
+    fn read(&mut self, image: &str) -> Result<Vec<Recognition>, String> {
+        if self.0.is_none() {
+            self.0 = Some(Command::new("python3")
+                .args(["-P", "-u", "-c", r#"import sys,base64,signal,json
+signal.alarm(30)
+import cv2,numpy as np,onnxruntime as ort
+from rapidocr_onnxruntime import RapidOCR,utils
+cv2.setNumThreads(1)
+def options():
+    opt=ort.SessionOptions()
+    opt.intra_op_num_threads=1
+    opt.inter_op_num_threads=1
+    return opt
+utils.SessionOptions=options
+engine=RapidOCR()
+def recognize(line):
+    img=cv2.imdecode(np.frombuffer(base64.b64decode(line),dtype=np.uint8),cv2.IMREAD_COLOR)
+    rows,_=engine(img)
+    check,_=engine(cv2.resize(img,None,fx=0.75,fy=0.75))
+    for row in rows or []:
+     matches=[b for b,t,s in check or [] if t.casefold()==row[1].casefold() and float(s)>=.75]
+     if len(matches)!=1 or np.linalg.norm(np.mean(matches[0],axis=0)/.75-np.mean(row[0],axis=0))>8: row[2]=0
+    print(json.dumps([[text,float(conf),int(sum(x for x,y in box)/4),int(sum(y for x,y in box)/4)] for box,text,conf in rows or []]))
+for line in sys.stdin.buffer:
+    signal.alarm(30)
+    recognize(line)
+    signal.alarm(0)
+"#])
+                .env_remove("PYTHONPATH")
+                .env("OPENBLAS_NUM_THREADS", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn().map_err(|e|e.to_string())?);
+        }
+        let child = self.0.as_mut().unwrap();
+        writeln!(child.stdin.as_mut().unwrap(), "{image}").map_err(|e| e.to_string())?;
+        let mut reply = String::new();
+        BufReader::new(child.stdout.as_mut().unwrap())
+            .read_line(&mut reply)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_str(&reply).map_err(|_| "Invalid OCR result".into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Ocr {
+    fn drop(&mut self) {
+        if let Some(child) = self.0.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn visual(
+    worker: &mut Ocr,
+    desk: &mut Desk,
+    app: &str,
+    request: &str,
+    label: &str,
+) -> Result<String, String> {
     if label.is_empty()
         || label.len() > 96
         || !request.to_lowercase().contains(&label.to_lowercase())
@@ -64,30 +133,7 @@ fn visual(desk: &mut Desk, app: &str, request: &str, label: &str) -> Result<Stri
             .ok_or("No bound screenshot".into())
     };
     let image = capture(desk)?;
-    let mut child=Command::new("timeout").args(["30","python3","-P","-c",r#"import sys,base64,json,cv2
-from rapidocr_onnxruntime import RapidOCR
-cv2.setNumThreads(1)
-import numpy as np
-img=cv2.imdecode(np.frombuffer(base64.b64decode(sys.stdin.buffer.read()),dtype=np.uint8),1)
-engine=RapidOCR()
-rows,_=engine(img)
-check,_=engine(cv2.resize(img,None,fx=0.75,fy=0.75))
-for row in rows or []:
- matches=[b for b,t,s in check or [] if t.casefold()==row[1].casefold() and float(s)>=.75]
- if len(matches)!=1 or np.linalg.norm(np.mean(matches[0],axis=0)/.75-np.mean(row[0],axis=0))>8: row[2]=0
-print(json.dumps([[text,float(conf),int(sum(x for x,y in box)/4),int(sum(y for x,y in box)/4)] for box,text,conf in rows or []]))"#]).env_remove("PYTHONPATH").env("OPENBLAS_NUM_THREADS","1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(image.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err("Local RapidOCR failed".into());
-    }
-    let rows: Vec<(String, f64, u32, u32)> =
-        serde_json::from_slice(&out.stdout).map_err(|_| "Invalid OCR result")?;
+    let rows = worker.read(&image)?;
     let mut hits = rows
         .iter()
         .filter(|r| r.0.trim().eq_ignore_ascii_case(label));
@@ -178,6 +224,8 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
     }
     trace(json!({"model":hello["model"],"effort":hello["effort"]}));
     let mut desk = Desk::default();
+    #[cfg(target_os = "linux")]
+    let mut worker = Ocr::default();
     let stdin = io::stdin();
     let interactive = stdin.is_terminal();
     let mut requests = stdin.lock().lines();
@@ -264,7 +312,13 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                     if more || !previous.is_empty() {
                         return Err("Visual click must be a standalone request".into());
                     }
-                    steps = vec![visual(&mut desk, app, &line, label.trim_matches('"'))?];
+                    steps = vec![visual(
+                        &mut worker,
+                        &mut desk,
+                        app,
+                        &line,
+                        label.trim_matches('"'),
+                    )?];
                     ocr = true;
                 }
                 if !ocr {
