@@ -21,6 +21,19 @@ fn content(v: Value) -> Result<String, String> {
         Ok(body)
     }
 }
+fn planned_window(outline: &str) -> &str {
+    if let Some((line, rest)) = outline.split_once('\n')
+        && let Some(name) = line
+            .strip_prefix("# started ")
+            .and_then(|s| s.strip_suffix(" in the background"))
+        && !name.is_empty()
+        && rest.starts_with("# ")
+    {
+        return rest;
+    }
+    outline
+}
+
 fn actions(steps: &[String], outline: &str) -> Result<(), String> {
     if steps.is_empty() || steps.len() > 16 {
         return Err("No clear action or too many steps. Nothing executed.".into());
@@ -244,6 +257,7 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
         }
         let mut previous = Vec::<String>::new();
         let mut window: Option<String> = None;
+        let mut known = Vec::new();
         for stage in 0..3 {
             id += 1;
             let observe = json!({"app":app,"full":true,"window":window});
@@ -273,13 +287,26 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                 )
             };
             let mut reply = ask(write, read, id, &prompt)?;
-            if plan_of(&reply, office).is_none() {
+            let plan = plan_of(&reply, office);
+            let canvas = cfg!(target_os = "linux")
+                && !office
+                && stage == 0
+                && plan.as_ref().is_some_and(Vec::is_empty)
+                && line
+                    .split_whitespace()
+                    .any(|w| w.eq_ignore_ascii_case("click"))
+                && line.to_ascii_lowercase().contains("canvas");
+            if plan.is_none() || canvas {
                 id += 1;
                 reply = ask(
                     write,
                     read,
                     id,
-                    "That was not plain command lines. You have no tools here. Reply with only the commands, one per line.",
+                    if canvas {
+                        "Canvas text may be absent from the outline. Only for a single explicit named click, reply visual LABEL with the exact requested text for local OCR. Otherwise reply none."
+                    } else {
+                        "That was not plain command lines. You have no tools here. Reply with only the commands, one per line."
+                    },
                 )?;
             }
             let mut more = false;
@@ -293,6 +320,9 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                     );
                 }
                 let mut plan = plan_of(&reply, false).ok_or("Invalid plan")?;
+                if canvas && !matches!(plan.as_slice(), [one] if one.starts_with("visual ")) {
+                    return Err("No clear visual target. Nothing executed.".into());
+                }
                 if plan.last().is_some_and(|v| v == "observe") {
                     plan.pop();
                     more = true;
@@ -300,7 +330,7 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                         return Err("Dialog limit reached".into());
                     }
                 }
-                if content(desk.call("desktop_observe", &observe))? != outline {
+                if content(desk.call("desktop_observe", &observe))? != planned_window(&outline) {
                     return Err("Window changed while planning. Batch cancelled.".into());
                 }
                 let mut steps = plan;
@@ -324,9 +354,6 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                 if !ocr {
                     actions(&steps, &outline)?;
                 }
-                if !previous.is_empty() && steps.iter().any(|s| previous.contains(s)) && stage > 1 {
-                    return Err("Repeated dialog action".into());
-                }
                 trace(json!({"steps":steps.len(),"ocr":ocr}));
                 let report = content(desk.call(
                     "desktop_act",
@@ -349,8 +376,6 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
             if !more {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(140));
-            let next = content(desk.call("desktop_observe", &observe))?;
             let names = |s: &str| {
                 s.lines()
                     .filter(|l| l.starts_with('#'))
@@ -361,15 +386,23 @@ fn run(app: &str, write: &mut impl Write, read: &mut impl BufRead) -> Result<(),
                     })
                     .collect::<Vec<_>>()
             };
-            let known = names(&outline);
-            let mut opened = names(&next);
-            opened.retain(|n| !known.contains(n));
-            opened.sort();
-            opened.dedup();
-            if opened.len() != 1 {
-                return Err("No unique new dialog; refusing to repeat".into());
+            known.extend(names(&outline));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                let next = content(desk.call("desktop_observe", &observe))?;
+                let mut opened = names(&next);
+                opened.retain(|n| !known.contains(n));
+                opened.sort();
+                opened.dedup();
+                if opened.len() == 1 {
+                    window = opened.pop();
+                    break;
+                }
+                if !opened.is_empty() || std::time::Instant::now() >= deadline {
+                    return Err("No unique new dialog; refusing to repeat".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            window = opened.pop();
         }
     }
     Ok(())
