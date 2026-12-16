@@ -18,9 +18,20 @@ use std::process::{Command, Stdio};
 
 const NAME: &str = "hands";
 
+const GUIDANCE: &str = "Never drive the screen with xdotool, scrot or import. When a task is GUI-only, that includes verification: never inspect output files directly, even metadata. Use a GUI viewer if needed. Select the field, stop if focus changes and verify values, range and recipients once before confirming. If a shortcut fails, use the visible control. In sheets type each value separately with explicit Tab/Return keys, verify row one, match existing dates and never write scratch checks. Wait for UI changes BEFORE capture. Only correct visible defects. Never undo or nudge to probe. Once done, stop; don't rewrite equivalent dates or polish.";
+
 fn manifest() -> Value {
     let bg = json!({"type": "string", "description": "Act in this app's window in the background (window points)"});
     let mut tools = hush::tools();
+    for tool in &mut tools {
+        if matches!(
+            tool["name"].as_str(),
+            Some("desktop_act" | "desktop_observe")
+        ) {
+            let description = tool["description"].as_str().unwrap_or_default();
+            tool["description"] = json!(format!("{description}\n\n{GUIDANCE}"));
+        }
+    }
     tools.extend([
         json!({"name": "desktop_shot", "label": "Screenshot", "preview": "{app} · {path}",
          "description": "Screenshot the screen (or a region) for apps without accessibility; with app, just its window.",
