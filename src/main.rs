@@ -2,11 +2,13 @@
 //! and diffs through the Hush engine, with screenshot + click + type + key
 //! on the real screen as the fallback.
 
+mod browser;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host;
 mod hush;
 #[cfg(target_os = "linux")]
 mod office;
+mod parts;
 mod phone;
 mod session;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -18,7 +20,13 @@ use std::process::{Command, Stdio};
 
 const NAME: &str = "hands";
 
-fn manifest() -> Value {
+const PARTS: &[parts::Part] = &[parts::Part {
+    name: "browser",
+    default: false,
+    description: "read, screenshot or print a web page with a headless browser",
+}];
+
+fn manifest(parts: &parts::Parts) -> Value {
     let bg = json!({"type": "string", "description": "Act in this app's window in the background (window points)"});
     let mut tools = hush::tools();
     tools.extend([
@@ -48,14 +56,25 @@ fn manifest() -> Value {
          "parameters": {"type": "object", "properties": {}}}),
     ]);
     tools.extend(phone::tools());
-    json!({
+    let mut m = json!({
         "name": NAME, "display_name": "Hands",
         "version": env!("CARGO_PKG_VERSION"), "protocol": "1.1",
         "tools": tools,
         "description": "see and control apps on this computer and an Android phone",
         "commands": ["/hands"], "subcommands": ["hands"],
         "command_descriptions": {"/hands": "see and act on apps on this computer and an Android phone"},
-    })
+        "parts": parts.manifest(PARTS),
+    });
+    if parts.on("browser") {
+        let part = browser::manifest();
+        for key in ["tools", "commands", "subcommands"] {
+            if let (Some(all), Some(more)) = (m[key].as_array_mut(), part[key].as_array()) {
+                all.extend(more.iter().cloned());
+            }
+        }
+        m["command_descriptions"]["/browser"] = part["command_descriptions"]["/browser"].clone();
+    }
+    m
 }
 
 fn have(b: &str) -> bool {
@@ -485,7 +504,10 @@ impl Desk {
     }
 }
 
-fn tool(desk: &mut Desk, name: &str, args: &Value) -> Value {
+fn tool(desk: &mut Desk, name: &str, args: &Value, parts: &parts::Parts) -> Value {
+    if name.starts_with("browser_") && parts.on("browser") {
+        return browser::tool(name, args);
+    }
     if name.starts_with("device_") {
         return json!({"result": phone::call(name, args)});
     }
@@ -612,6 +634,7 @@ fn sidecar() -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     let mut desk = Desk::default();
+    let parts = parts::Parts::load(NAME, PARTS);
     for line in stdin.lock().lines() {
         let line = line?;
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -623,7 +646,7 @@ fn sidecar() -> std::io::Result<()> {
             None => {}
             Some(id) => {
                 let reply = if method == "plugin/manifest" {
-                    json!({"id": id, "result": manifest()})
+                    json!({"id": id, "result": manifest(&parts)})
                 } else if method == "tool/call" {
                     if desk.agent.is_empty()
                         && let Some(sid) = v["params"]["session"]["id"].as_str()
@@ -634,6 +657,7 @@ fn sidecar() -> std::io::Result<()> {
                         &mut desk,
                         v["params"]["name"].as_str().unwrap_or(""),
                         &v["params"]["args"],
+                        &parts,
                     );
                     r["id"] = id;
                     r
@@ -647,7 +671,12 @@ fn sidecar() -> std::io::Result<()> {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    let text = cli(&argv).unwrap_or_else(|e| e);
+                    let text = if v["params"]["name"] == "/browser" && parts.on("browser") {
+                        browser::cli(&argv)
+                    } else {
+                        cli(&argv)
+                    }
+                    .unwrap_or_else(|e| e);
                     json!({"id": id, "result": {"text": text}})
                 } else {
                     json!({"id": id, "error": {"code": -32601,
@@ -668,7 +697,20 @@ fn main() {
         _ => args,
     };
     match args.first().map(String::as_str) {
-        Some("manifest") => println!("{}", manifest()),
+        Some("manifest") => {
+            println!("{}", manifest(&parts::Parts::load(NAME, PARTS)));
+        }
+        // `gray browser fetch …` reaches a merged plugin with the part's name
+        // in front.
+        Some("browser") if parts::Parts::load(NAME, PARTS).on("browser") => {
+            match browser::cli(&args[1..]) {
+                Ok(t) => println!("{t}"),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("sidecar") => {
             let _ = sidecar();
         }
@@ -717,5 +759,49 @@ fn main() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(v: &Value) -> Vec<&str> {
+        let list = v.as_array().into_iter().flatten();
+        list.filter_map(|t| t["name"].as_str().or(t.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn the_browser_is_offered_only_while_its_part_is_on() {
+        let off = manifest(&parts::Parts::with(&[]));
+        assert!(
+            !names(&off["tools"])
+                .iter()
+                .any(|t| t.starts_with("browser"))
+        );
+        assert_eq!(off["commands"], json!(["/hands"]));
+        assert_eq!(off["parts"][0]["default"], false);
+        let on = manifest(&parts::Parts::with(&["browser"]));
+        for tool in ["browser_fetch", "browser_shot", "browser_pdf"] {
+            assert!(names(&on["tools"]).contains(&tool));
+        }
+        assert_eq!(on["commands"], json!(["/hands", "/browser"]));
+        assert_eq!(on["subcommands"], json!(["hands", "browser"]));
+    }
+
+    #[test]
+    fn browser_calls_reach_the_part() {
+        let args = json!({"url": "--version"});
+        let mut desk = Desk::default();
+        let on = tool(
+            &mut desk,
+            "browser_nope",
+            &args,
+            &parts::Parts::with(&["browser"]),
+        );
+        assert_eq!(on["result"]["content"], "unknown tool browser_nope");
+        let m = browser::manifest();
+        assert_eq!(names(&m["tools"]).len(), 3);
     }
 }
