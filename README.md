@@ -83,6 +83,25 @@ Quote literal text to type inside the task string, for example `device_run "open
 
 The phone tools need `mobilerun` on `PATH` and a device reachable over adb. `device_run` also needs `TYPESAFE_API_KEY` (or a key line in `~/bench/.typesafe_key`); the other phone tools need no key. The phone tools work wherever `mobilerun` and adb run, Windows included.
 
+## Browser
+
+`gray plugin enable hands/browser` adds the former `browser` plugin: a headless
+Chromium or Chrome for pages that need JavaScript. Hands drives the windows you
+have; this opens a page nobody sees.
+
+| Tool | What it does |
+|---|---|
+| `browser_fetch` | The rendered text of a page |
+| `browser_shot` | A screenshot of a page |
+| `browser_pdf` | A page saved as PDF |
+
+`gray browser fetch|shot|pdf <url>` does the same from a shell, and `CHROME`
+points at a browser in an unusual place. Chromium's sandbox stays on. It can't
+start as root or in some containers, so it is left off for root, and
+`GRAY_BROWSER_NO_SANDBOX=1` turns it off for a container you trust.
+
+Anyone who had `browser` keeps it: updating moves them here with that part on.
+
 ## How it runs
 
 Each gray session's sidecar keeps one connection to a per-user host
