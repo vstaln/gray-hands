@@ -10,21 +10,29 @@ mod hush;
 mod office;
 mod parts;
 mod phone;
+mod profiles;
 mod session;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod signals;
 
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::BufRead;
 use std::process::{Command, Stdio};
 
 const NAME: &str = "hands";
 
-const PARTS: &[parts::Part] = &[parts::Part {
-    name: "browser",
-    default: false,
-    description: "read, screenshot or print a web page with a headless browser",
-}];
+const PARTS: &[parts::Part] = &[
+    parts::Part {
+        name: "browser",
+        default: false,
+        description: "read, screenshot or print a web page with a headless browser",
+    },
+    parts::Part {
+        name: profiles::PART,
+        default: false,
+        description: "work in Brave, Chrome and others, in profiles where you sign in once",
+    },
+];
 
 fn manifest(parts: &parts::Parts) -> Value {
     let bg = json!({"type": "string", "description": "Act in this app's window in the background (window points)"});
@@ -64,6 +72,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         "commands": ["/hands"], "subcommands": ["hands"],
         "command_descriptions": {"/hands": "see and act on apps on this computer and an Android phone"},
         "parts": parts.manifest(PARTS),
+        "capabilities": ["host.ask"],
     });
     if parts.on("browser") {
         let part = browser::manifest();
@@ -73,6 +82,12 @@ fn manifest(parts: &parts::Parts) -> Value {
             }
         }
         m["command_descriptions"]["/browser"] = part["command_descriptions"]["/browser"].clone();
+    }
+    if parts.on(profiles::PART) {
+        if let Some(all) = m["tools"].as_array_mut() {
+            all.extend(profiles::tools());
+        }
+        m["pages"] = json!([profiles::page()]);
     }
     m
 }
@@ -587,7 +602,8 @@ fn usage() -> String {
         hands click <x> <y>     click coordinates\n  \
         hands type <text>       type at focus\n  \
         hands key <chord>       press key (ctrl+s, Return, alt+Tab)\n  \
-        hands phone VERB        Android phone: ui, status, apps, screenshot, tap, swipe, press, launch, type, run\n\n{}",
+        hands phone VERB        Android phone: ui, status, apps, screenshot, tap, swipe, press, launch, type, run\n  \
+        hands profiles          browser profiles: add, open, bots, forget, delete\n\n{}",
         status()
     )
 }
@@ -596,6 +612,7 @@ fn cli(argv: &[String]) -> Result<String, String> {
     match argv.first().map(String::as_str) {
         None | Some("status") => Ok(status()),
         Some("phone") => phone::cli(&argv[1..]),
+        Some("profiles") => profiles::cli(&argv[1..]),
         Some("windows") => windows(),
         Some("shot") | Some("screenshot") => {
             let a = match argv.get(1) {
@@ -632,8 +649,8 @@ fn cli(argv: &[String]) -> Result<String, String> {
 
 fn sidecar() -> std::io::Result<()> {
     let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
     let mut desk = Desk::default();
+    let mut browsing = profiles::Browsing::default();
     let parts = parts::Parts::load(NAME, PARTS);
     for line in stdin.lock().lines() {
         let line = line?;
@@ -643,7 +660,17 @@ fn sidecar() -> std::io::Result<()> {
         let method = v["method"].as_str().unwrap_or("");
         match v.get("id").cloned() {
             None if method == "plugin/shutdown" => return Ok(()),
+            None if method == "tool/cancel" => browsing.cancel(),
             None => {}
+            Some(_) if method.is_empty() => browsing.answered(&v),
+            Some(id)
+                if method == "tool/call"
+                    && parts.on(profiles::PART)
+                    && profiles::owns(v["params"]["name"].as_str().unwrap_or("")) =>
+            {
+                let name = v["params"]["name"].as_str().unwrap_or("");
+                browsing.call(id, name, &v["params"]["args"]);
+            }
             Some(id) => {
                 let reply = if method == "plugin/manifest" {
                     json!({"id": id, "result": manifest(&parts)})
@@ -682,8 +709,7 @@ fn sidecar() -> std::io::Result<()> {
                     json!({"id": id, "error": {"code": -32601,
                         "message": format!("method not found: {method}")}})
                 };
-                writeln!(out, "{reply}")?;
-                out.flush()?;
+                profiles::say(&reply);
             }
         }
     }
